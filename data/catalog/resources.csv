@@ -1,0 +1,6 @@
+id,titre,type,url,source,verified_at,level,tags
+r001,Catalogue officiel des établissements d'enseignement supérieur,dataset,https://catalog.data.gov.tn/fr/dataset/etablissements-publics-d-enseignement-superieur-en-tunisie,catalog.data.gov.tn,2026-11-29,licence,"facultes;orientation;official"
+r002,Clubs ESPRIT,page,https://www.esprit.tn/vie-estudiantine/clubs-esprit/,esprit.tn,2026-11-29,licence,"clubs;vie-etudiante;official"
+r003,Actualités ESPRIT,page,https://www.esprit.tn/a-propos-desprit/nos-actualites/,esprit.tn,2026-11-29,licence,"evenements;actualites;official"
+r004,Événements SupCom,page,https://www.supcom.tn/events,supcom.tn,2026-11-29,licence,"evenements;clubs;official"
+r005,Actualités SupCom,page,https://www.supcom.tn/actualites,supcom.tn,2026-11-29,licence,"actualites;orientation;official"

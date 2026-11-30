@@ -1,0 +1,77 @@
+type_bac,formule,exemple_filiere,source_page
+BAC GENERAL,FG + A,Licence en Arabe 3 Ans (LMD) Arabe exigé,39
+BAC TECHNOLOGIQUE,FG + A,Licence en Arabe 3 Ans (LMD) Arabe exigé,39
+BAC GENERAL,FG + Ang,Licence en Anglais 3 Ans (LMD) Anglais exigé,41
+BAC TECHNOLOGIQUE,FG + Ang,Licence en Anglais 3 Ans (LMD) Anglais exigé,41
+BAC GENERAL,FG + F,Licence en Français 3 Ans (LMD),43
+BAC TECHNOLOGIQUE,FG + F,Licence en Français 3 Ans (LMD),43
+BAC GENERAL,FG+ Esp,Licence en Espagnol 3 Ans (LMD) Espagnol exigé,44
+BAC TECHNOLOGIQUE,FG+ Esp,Licence en Espagnol 3 Ans (LMD) Espagnol exigé,44
+BAC GENERAL,FG+ It,Licence en Italien 3 Ans (LMD) Italien exigé,45
+BAC TECHNOLOGIQUE,FG+ It,Licence en Italien 3 Ans (LMD) Italien exigé,45
+BAC GENERAL,FG+All,Licence en Allemand 3 Ans (LMD) Allemand exigé,46
+BAC TECHNOLOGIQUE,FG+All,Licence en Allemand 3 Ans (LMD) Allemand exigé,46
+BAC GENERAL,FG+[(F+Ang)/2],Licence en Russe 3 Ans (LMD) Anglais exigé,47
+BAC TECHNOLOGIQUE,FG+[(F+Ang)/2],Licence en Russe 3 Ans (LMD) Anglais exigé,47
+BAC GENERAL,FG + [(A + F + Ang)/3],Licence en Traduction 3 Ans (LMD) Arabe et Anglais exigés,47
+BAC TECHNOLOGIQUE,FG + [(A + F + Ang)/3],Licence en Traduction 3 Ans (LMD) Arabe et Anglais exigés,47
+BAC GENERAL,FG+[(PH+HG)/2],Cycle Prépatoire Aux Sciences Humaines:Histoire 2 Ans Âge inférieur à 20 ans au 01 septembre,49
+BAC TECHNOLOGIQUE,FG+[(PH+HG)/2],Cycle Prépatoire Aux Sciences Humaines:Histoire 2 Ans Âge inférieur à 20 ans au 01 septembre,49
+BAC GENERAL,FG+[(PH+ Sc.Eco.S + F)/3],Licence en Anthropologie 3 Ans (LMD),50
+BAC TECHNOLOGIQUE,FG+[(PH+ Management + F)/3],Licence en Anthropologie 3 Ans (LMD),50
+BAC GENERAL,FG+[(PH+ Sc.Eco.S + F)/3] Sc.Eco.S exigé,Licence en Anthropologie 3 Ans (LMD),50
+BAC GENERAL,FG + PH,Licence en Psychologie 3 Ans (LMD),51
+BAC TECHNOLOGIQUE,FG + PH,Licence en Psychologie 3 Ans (LMD),51
+BAC GENERAL,FG+HG,Licence en Histoire 3 Ans (LMD),52
+BAC TECHNOLOGIQUE,FG+HG,Licence en Histoire 3 Ans (LMD),52
+BAC GENERAL,FG+[(HG+SVT+L.L.C.Etrg )/3],"Licence en Géomatique, Environnement et Aménagement 3 Ans (LMD) SVT et L.L.C.Etrg exigés",54
+BAC GENERAL,FG+[(HG+H.L.Ph+L.L.C.Etrg )/3],Licence en Géopolitique et Relations Internationales 3 Ans (LMD) H.L.Ph et L.L.C.Etrg exigés,54
+BAC GENERAL,FG+[(HG+ Sc.Eco.S +L.L.C.Etrg )/3],Licence en Géomatique 3 Ans (LMD) Sc.Eco.S et L.L.C.Etrg exigés,55
+BAC GENERAL,FG+[(F+HG)/2],Licence en Science Archéologie 3 Ans (LMD),55
+BAC TECHNOLOGIQUE,FG+[(F+HG)/2],Licence en Science Archéologie 3 Ans (LMD),55
+BAC GENERAL,FG+[(PH+ Sc.Eco.S + HG)/3],Licence en Service Social 3 Ans (LMD) Sc.Eco.S exigé,55
+BAC GENERAL,FG + [(A +F)/2],Licence en Education et Enseignement,56
+BAC TECHNOLOGIQUE,FG + [(A +F)/2],Licence en Education et Enseignement 3 Ans (LMD) Arabe exigé et âge<=21 ans au premier octobre Filière exigeant un test,57
+BAC GENERAL,FG+[(A+F+PH)/3] (Arabe non exigée),Licence en Journalisme 3 Ans (LMD) Filière exigeant un test,58
+BAC TECHNOLOGIQUE,FG+[(A+F+PH)/3] (Arabe non exigée),Licence en Journalisme 3 Ans (LMD) Filière exigeant un test,58
+BAC GENERAL,FG + [(PH+ N.Sc.Inf)/2] (N.Sc.Inf non exigée),Licence en médias et narrations numériques 3 Ans (LMD),58
+BAC TECHNOLOGIQUE,FG+[(PH+M)/2],Licence en médias et narrations numériques 3 Ans (LMD),58
+BAC GENERAL,FG+[(F+EPS)/2],Licence en Animation Touristique 3 Ans (LMD) Sport exigé Filière exigeant un test,59
+BAC TECHNOLOGIQUE,FG+[(F+EPS)/2],Licence en Animation Touristique 3 Ans (LMD) Sport exigé Filière exigeant un test,59
+BAC GENERAL,FG + [(SVT+ EPS)/2],"Licence en Science et Techniques des Activités Physiques et Sportives 3 Ans (LMD) SVT et sport exigés, sport>=16 Filière exigeant un test",60
+BAC TECHNOLOGIQUE,FG+[(Management+ EPS)/2],"Licence en Science et Techniques des Activités Physiques et Sportives 3 Ans (LMD) SVT et sport exigés, sport>=16 Filière exigeant un test",60
+BAC GENERAL,FG + [(HG+ Sc.Eco.S+EPS)/3],Licence en Tourisme 3 Ans (LMD) Sc.Eco.S et sport exigés Filière exigeant un test,61
+BAC TECHNOLOGIQUE,FG + [(HG+ Management +EPS)/3],Licence en Tourisme 3 Ans (LMD) Sport exigé Filière exigeant un test,61
+BAC GENERAL BAC TECHNOLOGIQUE,FG + PH FG + PH,Licence en Théâtre et Arts de la Scéne,63
+BAC GENERAL,FG+[(PH+Art)/2] (Art non exigée),Licence / Filière,63
+BAC GENERAL BAC TECHNOLOGIQUE,FG+[(PH+Art)/2] (Art non exigée) FG + PH,Licence en Musique et Musicologie,63
+BAC GENERAL,FG + [(A +F)/2] (A non exigée),Licence en Droit 3 Ans (LMD),71
+BAC TECHNOLOGIQUE,FG+[(F+Droit)/2],Licence en Droit 3 Ans (LMD),71
+BAC GENERAL,FG+[(M+Sc.Eco.S)/2] M et Sc.Eco.S exigés et Math >=10,Licence en Sciences Economiques,73
+BAC GENERAL,FG+[(M+Sc.Eco.S)/2] (Sc.Eco.S obligatoire et M non exigée),Licence en Sciences de Gestion 3 Ans (LMD) Sc.Eco.S exigé,78
+BAC TECHNOLOGIQUE,FG+[(M+ Management)/2],Licence en Sciences de Gestion 3 Ans (LMD) Sc.Eco.S exigé,78
+BAC GENERAL,FG+[(PH+ Sc.Eco.S + HG)/3] Sc.Eco.S exigé,Licence en Sciences du Travail 3 Ans (LMD),85
+BAC TECHNOLOGIQUE,FG+[(PH+ Management + HG)/3],Licence en Sciences du Travail 3 Ans (LMD),85
+BAC GENERAL,"FG +Max((Ang-15),0)+Max((M-12),0)",Licence en Sciences du Travail 3 Ans (LMD),85
+BAC TECHNOLOGIQUE,"FG +Max((Ang-15),0)+Max((M-12),0)",Licence en Sciences du Travail 3 Ans (LMD),85
+BAC GENERAL,FG + N.Sc.Inf,Licence en Sc. Géomatique Appliquée 3 Ans (LMD) N.Sc.Inf obligatoire,86
+BAC GENERAL,FG+[(M+Sc.Eco.S)/2] (M obligatoire et Sc.Eco.S non exigée),Licence en Informatique de Gestion 3 Ans (LMD) Math exigé,86
+BAC GENERAL,FG + SC.Eco.S,Licence en Gestion des Technologies de l'Information et de Télécommunication 3 Ans (LMD) Sc.Eco.S exigé,89
+BAC TECHNOLOGIQUE,FG+ Management,Licence en Gestion des Technologies de l'Information et de Télécommunication 3 Ans (LMD) Sc.Eco.S exigé,89
+BAC GENERAL,FG+PC,Licence en Chimie 3 Ans (LMD) PC exigé,90
+BAC GENERAL,FG+M,Licence en Mathématiques Appliquées 3 Ans (LMD) Math exigé,92
+BAC GENERAL,FG+[(SVT+PC)/2] (SVT obligatoire et PC non exigée),Licence en Sciences du Vivant 3 Ans (LMD) SVT exigée,94
+BAC GENERAL,FG + SVT,Licence en Sciences de la Terre 3 Ans (LMD) SVT exigée,95
+BAC GENERAL,FG+[(SVT+PC)/2] (PC obligatoire et SVT non exigée),Licence en Chimie – Sciences de Vivant 3 Ans (LMD) PC exigé,97
+BAC GENERAL,FG + [(M+N.Sc.Inf)/2],Licence en Sciences de l'Informatique 3 Ans (LMD) Math et N.Sc.Inf exigées,97
+BAC GENERAL,FG+[(SVT+PC)/2],Licence en sciences de l’instrumentation et de la métrologie 3 Ans (LMD) SVT et PC exigés,104
+BAC GENERAL,FG + N.Sc.Inf N.Sc.Inf obligatoire,Licence en Technologies Informatiques 3 Ans (LMD),105
+BAC GENERAL,FG +PC Ou FG +N.Sc.Inf,Licence en Génie Civil 3 Ans (LMD) Avoir l'une des deux spécialités N.Sc.Inf ou PC,109
+BAC GENERAL,FG + M Ou FG +N.Sc.Inf,Licence en Sciences de l’Information et de la Communication 3 Ans (LMD) Avoir la spécialité Math ou N.Sc.Inf,118
+BAC GENERAL,FG +[( N.Sc.Inf (obligatoire) + M (optionnel)/2)],Licence en Technologies de l'Information et de la Communication 3 Ans (LMD) N.Sc.Inf obligatoire,118
+BAC GENERAL,FG+PC PC exigé,Licence en Génie Textile 3 Ans (LMD),120
+BAC TECHNOLOGIQUE,FG+M,Licence en Génie Textile 3 Ans (LMD),120
+BAC GENERAL,FG +[ (PC (obligatoire) + M(opt))/2] OU FG +[ (PC (obligatoire) + N.Sc.Inf (opt))/2],Licence en Génie Industrielle 3 Ans (LMD) PC exigé,121
+BAC GENERAL,"FG + [(EDS1+EDS2)/2] 2 des 3 spécialités (M, PC, N.Sc.Inf) sont exigés","Licence en Technologie et Ingénierie du Transport et Logistique 3 Ans (LMD) 2 des 3 spécialités (M, PC, N.Sc.Inf) sont exigés",121
+BAC GENERAL,FG+[(M+PC)/2],Cycle Préparatoire Scientifique:Mathématiques - Physique 2 Ans Math et PC exigés,130
+BAC GENERAL,"FG + [(EDS1+EDS2)/2] 2 des 3 spécialités (M, PC, SVT) sont exigés",Cycle Préparatoire Intégré en Génie Biologique et Biomédicale 2 Ans + 3 Ans,130
