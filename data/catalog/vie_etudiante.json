@@ -1,0 +1,81 @@
+{
+  "407": {
+    "clubs": ["ACM INSAT, ateliers de programmation et développement"],
+    "evenements": [
+      {
+        "nom": "DataOverflow",
+        "detail": "Ateliers et hackathon ACM INSAT et IEEE, annoncés pour janvier–février 2027",
+        "jusqu_au": "2027-02-28"
+      },
+      {
+        "nom": "WinterCup",
+        "detail": "Concours avancé de programmation annoncé pour février 2027, date exacte à confirmer",
+        "jusqu_au": "2027-02-28"
+      }
+    ],
+    "liens": {
+      "Clubs et événements ACM INSAT": "https://www.acminsat.tn/"
+    }
+  },
+  "308": {
+    "site": "https://www.isi.tn/",
+    "clubs": ["Enactus", "Securines", "Freeways", "Creative Lab", "Chess Club", "Codex", "IEEE"],
+    "liens": {
+      "Formations ISI": "https://www.isi.tn/formations/",
+      "Clubs ISI": "https://www.isi.tn/vie-estudiantine/clubs/",
+      "Événements ISI": "https://www.isi.tn/eventsss/",
+      "Actualités ISI": "https://www.isi.tn/category/actus/",
+      "Contact ISI": "https://www.isi.tn/contact/"
+    }
+  },
+  "512": {
+    "site": "https://uma.rnu.tn/fr/university-establishments/4?name=ecole-superieure-deconomie-numerique-manouba",
+    "clubs": ["Android ESEN", "Joker ESEN", "Junior Entreprise ESEN", "Enactus ESEN", "ESEN Aspire", "ESEN Startup-Nation"],
+    "liens": {
+      "Clubs et vie étudiante de l’UMA": "https://uma.rnu.tn/fr/students-home"
+    }
+  },
+  "505": {
+    "liens": {
+      "Clubs et vie étudiante de l’UMA": "https://uma.rnu.tn/fr/students-home"
+    }
+  },
+  "301": {
+    "liens": {
+      "Clubs de l’Université de Tunis El Manar": "https://utm.rnu.tn/utm/fr/vie-etudiante--odd-clubs"
+    }
+  },
+  "311": {
+    "liens": {
+      "Clubs de l’Université de Tunis El Manar": "https://utm.rnu.tn/utm/fr/vie-etudiante--odd-clubs"
+    }
+  },
+  "1009": {
+    "liens": {
+      "Clubs ISGIS": "https://isgis.rnu.tn/fr/article/1574/clubs"
+    }
+  },
+  "1301": {
+    "liens": {
+      "Actualités et événements ISET Charguia": "https://isetchonline.isetch.rnu.tn/public/s/page/fr/actualites"
+    }
+  },
+  "esprit": {
+    "nom": "ESPRIT",
+    "region": "Ariana",
+    "site": "https://www.esprit.tn/",
+    "liens": {
+      "Clubs ESPRIT": "https://www.esprit.tn/vie-estudiantine/clubs-esprit/",
+      "Actualités ESPRIT": "https://www.esprit.tn/a-propos-desprit/nos-actualites/"
+    }
+  },
+  "supcom": {
+    "nom": "École supérieure des communications de Tunis (Sup’Com)",
+    "region": "Ariana",
+    "site": "https://www.supcom.tn/",
+    "liens": {
+      "Événements Sup’Com": "https://www.supcom.tn/events",
+      "Actualités Sup’Com": "https://www.supcom.tn/actualites"
+    }
+  }
+}

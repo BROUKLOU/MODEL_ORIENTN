@@ -1,102 +1,181 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { askPluto, type ChatEtat, type ChatLink, type ChatMessage } from "../../lib/api";
 import styles from "./chat.module.css";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Sauvegarde = { messages: ChatMessage[]; etat: ChatEtat };
 
-const CLE = "pluto_chat_v2";
+const CLE = "orientn_chat_v1";
+const ANCIENNE_CLE = "pluto_chat_v2";
+
+const SUGGESTIONS = [
+  { label: "Calculer mon score", envoi: "calcule mon score" },
+  { label: "Explorer les filières", envoi: "Voir les filières" },
+  { label: "Facultés à Tunis", envoi: "facultés à Tunis" },
+  { label: "Clubs de l’INSAT", envoi: "Clubs de l’INSAT" },
+  { label: "Préparer ma rentrée", envoi: "Je veux une feuille de route" },
+];
+
+function lienExterne(lien: ChatLink) {
+  try {
+    return ["http:", "https:"].includes(new URL(lien.url).protocol);
+  } catch {
+    return false;
+  }
+}
 
 export default function ChatPage() {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [etat, setEtat] = useState<ChatEtat>(null);
   const [question, setQuestion] = useState("");
-  const [occupe, setOccupé] = useState(false);
+  const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState("");
+  const [charge, setCharge] = useState(false);
 
   const finRef = useRef<HTMLDivElement>(null);
   const zoneRef = useRef<HTMLTextAreaElement>(null);
+  const requeteRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     try {
       const brut = localStorage.getItem(CLE);
       if (brut) {
-        const donnees = JSON.parse(brut);
-        if (Array.isArray(donnees)) setMessages(donnees);
+        const donnees = JSON.parse(brut) as Sauvegarde;
+        if (Array.isArray(donnees?.messages)) {
+          setMessages(donnees.messages);
+          setEtat(donnees.etat ?? null);
+        }
+        return;
+      }
+
+      // Migration depuis l'ancienne version : on garde l'historique, pas l'état.
+      const ancien = localStorage.getItem(ANCIENNE_CLE);
+      if (ancien) {
+        const donnees = JSON.parse(ancien);
+        if (Array.isArray(donnees)) {
+          setMessages(donnees);
+        }
       }
     } catch {
       // stockage illisible : on repart vierge
+    } finally {
+      setCharge(true);
     }
+    return () => requeteRef.current?.abort();
   }, []);
 
   useEffect(() => {
+    if (!charge) return;
     try {
-      localStorage.setItem(CLE, JSON.stringify(messages));
+      localStorage.setItem(CLE, JSON.stringify({ messages, etat }));
     } catch {
       // stockage indisponible : la discussion reste en mémoire
     }
     finRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [charge, messages, etat]);
 
-  async function envoyer() {
-    const contenu = question.trim();
-    if (!contenu || occupe) return;
-
-    const historique = messages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
-
-    setQuestion("");
+  async function demander(contenu: string, historique: ChatMessage[]) {
+    const requete = new AbortController();
+    requeteRef.current = requete;
     setErreur("");
-    setMessages((liste) => [...liste, { role: "user", content: contenu }]);
-    setOccupé(true);
+    setOccupe(true);
 
     try {
-      const res = await fetch("http://localhost:8000/pluto/ask", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: contenu, historique }),
-      });
-      if (!res.ok) throw new Error("API indisponible");
-      const donnees = await res.json();
+      const donnees = await askPluto(contenu, historique, etat, requete.signal);
+      if (requeteRef.current !== requete) return;
+      const liens = donnees.links?.length
+        ? donnees.links
+        : (donnees.sources ?? []).map((url) => ({ label: url, url }));
       setMessages((liste) => [
         ...liste,
-        { role: "assistant", content: donnees.reponse ?? "" },
+        {
+          role: "assistant",
+          content: donnees.reponse,
+          actions: donnees.actions,
+          links: liens.filter(lienExterne),
+        },
       ]);
+      setEtat(donnees.etat ?? null);
     } catch (e) {
-      setErreur(e instanceof Error ? e.message : "Erreur inconnue");
+      if (requeteRef.current === requete) {
+        setErreur(e instanceof Error && !(e instanceof TypeError)
+          ? e.message
+          : "Impossible de joindre l’assistant. Réessaie.");
+      }
     } finally {
-      setOccupé(false);
+      if (requeteRef.current === requete) {
+        requeteRef.current = null;
+        setOccupe(false);
+      }
     }
+  }
+
+  function envoyer(texte?: string) {
+    const contenu = (texte ?? question).trim();
+    if (!contenu || requeteRef.current) return;
+    setQuestion("");
+    setMessages((liste) => [...liste, { role: "user", content: contenu }]);
+    void demander(contenu, messages);
+  }
+
+  function relancer() {
+    const dernier = messages.at(-1);
+    if (dernier?.role === "user" && erreur && !requeteRef.current) {
+      void demander(dernier.content, messages.slice(0, -1));
+    }
+  }
+
+  function nouvelleDiscussion() {
+    requeteRef.current?.abort();
+    requeteRef.current = null;
+    setOccupe(false);
+    setMessages([]);
+    setEtat(null);
+    setQuestion("");
+    setErreur("");
+    zoneRef.current?.focus();
   }
 
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <span className={styles.title}>Pluto</span>
-        <button
-          className={styles.nouveau}
-          onClick={() => {
-            setMessages([]);
-            setQuestion("");
-            setErreur("");
-            zoneRef.current?.focus();
-          }}
-        >
+        <div className={styles.brand}>
+          <span className={styles.brandDot} aria-hidden="true" />
+          <span className={styles.title}>ORIENTn</span>
+          <span className={styles.badge}>2026</span>
+        </div>
+        <button className={styles.nouveau} onClick={nouvelleDiscussion}>
           Nouvelle discussion
         </button>
       </header>
 
-      <div className={styles.thread}>
+      <div className={styles.thread} aria-live="polite">
         <div className={styles.inner}>
           {messages.length === 0 ? (
-            <div className={styles.welcome}>
-              <h1 className={styles.welcomeTitle}>Bonjour, je suis Pluto</h1>
+            <section className={styles.welcome}>
+              <p className={styles.kicker}>Orientation universitaire · Tunisie</p>
+              <h1 className={styles.welcomeTitle}>
+                Bonjour, je suis ORIENTn.
+              </h1>
               <p className={styles.welcomeText}>
-                Je t’aide à choisir une filière après le bac en Tunisie.
-                Pose ta question, on avance ensemble.
+                Calcule ton score du bac tunisien, compare les filières,
+                découvre la vie des campus et prépare ta rentrée.
               </p>
-            </div>
+
+              <div className={styles.suggestions}>
+                {SUGGESTIONS.map((suggestion) => (
+                  <button
+                    key={suggestion.label}
+                    className={styles.chip}
+                    onClick={() => void envoyer(suggestion.envoi)}
+                  >
+                    {suggestion.label}
+                  </button>
+                ))}
+              </div>
+
+            </section>
           ) : (
             messages.map((message, index) => (
               <div
@@ -110,7 +189,25 @@ export default function ChatPage() {
                     message.role === "user" ? styles.user : styles.assistant
                   }
                 >
-                  {message.content}
+                  <div dir="auto">{message.content}</div>
+                  {message.role === "assistant" && Boolean(message.links?.length) && (
+                    <ul className={styles.sources} aria-label="Sources et liens du campus">
+                      {message.links?.filter(lienExterne).map((lien) => (
+                        <li key={lien.url + lien.label}>
+                          <a href={lien.url} target="_blank" rel="noreferrer">{lien.label} ↗</a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {message.role === "assistant" && index === messages.length - 1 && Boolean(message.actions?.length) && (
+                    <div className={styles.actions} aria-label="Choix proposés">
+                      {message.actions?.map(({ label, message }) => (
+                        <button className={styles.chip} key={message} type="button" disabled={occupe} onClick={() => envoyer(message)}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))
@@ -118,7 +215,7 @@ export default function ChatPage() {
 
           {occupe && (
             <div className={styles.row}>
-              <div className={styles.loading}>
+              <div className={styles.loading} aria-label="ORIENTn réfléchit">
                 <span className={styles.dot} />
                 <span className={styles.dot} />
                 <span className={styles.dot} />
@@ -129,7 +226,14 @@ export default function ChatPage() {
         </div>
       </div>
 
-      {erreur && <div className={styles.error}>{erreur}</div>}
+      {erreur && (
+        <div className={styles.error} role="alert">
+          <span>{erreur}</span>
+          <button className={styles.retry} onClick={() => void relancer()}>
+            Réessayer
+          </button>
+        </div>
+      )}
 
       <div className={styles.composerWrap}>
         <div className={styles.composer}>
@@ -137,18 +241,22 @@ export default function ChatPage() {
             ref={zoneRef}
             className={styles.textarea}
             value={question}
-            placeholder="Pose ta question…"
-            rows={2}
+            placeholder="Écris ta question, par exemple : calcule mon score"
+            aria-label="Ta question pour ORIENTn"
+            maxLength={1000}
+            rows={1}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void envoyer();
               }
             }}
           />
           <div className={styles.bottom}>
-            <span className={styles.hint}>Entrée pour envoyer</span>
+            <span className={styles.hint}>
+              Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne
+            </span>
             <button
               className={styles.send}
               disabled={!question.trim() || occupe}

@@ -3,17 +3,40 @@
 import csv
 from pathlib import Path
 
+from packages.pluto.tools.formules import formule_fg
+
 CONFIG = Path("data/curated/score_config_2026.csv")
+
+SERIE_PAR_PROFIL = {
+    "informatique": "info",
+    "info": "info",
+    "economie": "economie",
+    "économie": "economie",
+    "eco": "economie",
+    "sciences": "sciences",
+    "math": "sciences",
+    "maths": "sciences",
+    "lettres": "lettres",
+    "sport": "sport",
+    "technique": "techno",
+    "technologique": "techno",
+    "techno": "techno",
+}
 
 PROFILS = (
     ("informatique", "informatique"),
     ("info", "informatique"),
+    ("math", "sciences"),
+    ("maths", "sciences"),
+    ("mathématiques", "sciences"),
+    ("sciences", "sciences"),
     ("économie", "economie"),
     ("economie", "economie"),
     ("eco", "economie"),
-    ("droit", "droit"),
-    ("médecine", "medecine"),
-    ("medecine", "medecine"),
+    ("lettres", "lettres"),
+    ("technique", "techno"),
+    ("technologique", "techno"),
+    ("techno", "techno"),
 )
 
 
@@ -32,12 +55,38 @@ MOTS_PROFIL = (
 REPONSES_BAC = {
     "info": "informatique",
     "informatique": "informatique",
+    "math": "sciences",
+    "maths": "sciences",
+    "mathématiques": "sciences",
+    "sciences": "sciences",
     "eco": "economie",
     "economie": "economie",
-    "droit": "droit",
-    "medecine": "medecine",
-    "médecine": "medecine",
+    "lettres": "lettres",
+    "technique": "techno",
+    "technologique": "techno",
+    "techno": "techno",
 }
+
+LIBELLES_BAC = {
+    "sciences": "math",
+    "science": "math",
+    "math": "math",
+    "maths": "math",
+    "economie": "économie",
+    "économie": "économie",
+    "eco": "économie",
+    "informatique": "info",
+    "info": "info",
+    "techno": "technique",
+    "technique": "technique",
+    "technologique": "technique",
+    "lettres": "lettres",
+    "sport": "sport",
+}
+
+
+def libelle_bac(profil: str) -> str:
+    return LIBELLES_BAC.get(profil.lower(), profil)
 
 
 def _profil_dans_texte(texte: str) -> str:
@@ -59,7 +108,7 @@ def message_demande_bac() -> dict:
         "cas": "score",
         "reponse": (
             "Avant de calculer, c'est quoi ton bac ? "
-            "Par exemple : info, économie, droit ou médecine."
+            "Par exemple : info, économie, lettres, technique ou math."
         ),
     }
 
@@ -68,8 +117,9 @@ def message_formule(profil: str) -> dict:
     return {
         "cas": "score",
         "reponse": (
-            f"Tu es en bac {profil}. Voici la formule : {formule_pour(profil)}. "
-            "Donne-moi ton FG et tes notes, je calcule tout de suite."
+            f"Tu es en bac {libelle_bac(profil)}. Voici la formule officielle :\n"
+            f"{formule_pour(profil)}\n\n"
+            "Dis-moi « calcule mon score » et je te guide note par note."
         ),
     }
 
@@ -108,34 +158,12 @@ def est_demande_score(question: str) -> bool:
 
 
 def formule_pour(filiere: str) -> str:
-    """Lit la formule dans le CSV, même si les coefficients ne sont pas validés."""
-    if not CONFIG.exists():
-        return "T = FG + moyenne de tes notes"
-
-    coefficients: dict[str, str] = {}
-    with CONFIG.open(encoding="utf-8", newline="") as fichier:
-        for ligne in csv.DictReader(fichier):
-            if ligne.get("filiere") == filiere:
-                coefficients[ligne["matiere"]] = ligne["coefficient"]
-
-    if not coefficients:
-        return "T = FG + moyenne de tes notes"
-
-    noms = {
-        "mathematiques": "M",
-        "n_sc_inf": "N.Sc.Inf",
-        "francais": "Français",
-        "physique": "PC",
-        "svt": "SVT",
-    }
-    parties = " + ".join(
-        noms.get(matiere, matiere)
-        if coefficient == "1"
-        else f"{coefficient}×{noms.get(matiere, matiere)}"
-        for matiere, coefficient in coefficients.items()
-    )
-    poids = sum(int(valeur) for valeur in coefficients.values())
-    return f"T = FG + ({parties}) / {poids}"
+    """Donne la formule officielle selon le bac de l'élève."""
+    serie = SERIE_PAR_PROFIL.get(filiere, filiere)
+    fg = formule_fg(serie)
+    if not fg:
+        fg = "4MG + 2 M + 1F + 1PH + Max(12×Ang/3 ; 0)"
+    return f"T = ({fg}) + moyenne des matières spécifiques à la filière"
 
 
 def est_salutation(question: str) -> bool:
@@ -147,7 +175,7 @@ def message_salutation() -> dict:
     return {
         "cas": "accueil",
         "reponse": (
-            "Bonjour ! Je suis Pluto. Je peux t'aider à calculer ton score, "
+            "Bonjour ! Je suis ORIENTn. Je peux t'aider à calculer ton score, "
             "trouver tes filières ou préparer ta roadmap. Parle-moi de ton bac ?"
         ),
     }
@@ -157,7 +185,7 @@ def message_accueil(filiere: str) -> dict:
     return {
         "cas": "accueil",
         "reponse": (
-            f"Tu es en bac {filiere}. Je peux t'aider à trois choses : "
+            f"Tu es en bac {libelle_bac(filiere)}. Je peux t'aider à trois choses : "
             "calculer ton score, trouver tes filières, ou préparer ta roadmap. "
             "Dis-moi ce que tu veux faire."
         ),

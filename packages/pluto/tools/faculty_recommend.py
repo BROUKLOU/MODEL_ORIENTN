@@ -38,9 +38,18 @@ def _charger() -> list[dict]:
     return uniques
 
 
-def proposer_facultes(score: float | None = None, limite: int = 4) -> list[dict]:
+def proposer_facultes(
+    score: float | None = None,
+    limite: int = 4,
+    mot_cle: str = "",
+) -> list[dict]:
     """Propose des filières. Si un score est donné, privilégie celles à portée."""
     lignes = _charger()
+    if mot_cle:
+        cible = mot_cle.lower()
+        lignes = [l for l in lignes if cible in l["filiere"].lower()]
+    if not lignes:
+        return []
     if score is None:
         return sorted(lignes, key=lambda x: x["score_2025"], reverse=True)[:limite]
 

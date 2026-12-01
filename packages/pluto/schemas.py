@@ -19,8 +19,21 @@ class AskIn(BaseModel):
     question: str
 
 
+class AskAction(BaseModel):
+    label: str
+    message: str
+
+
+class AskLink(BaseModel):
+    label: str
+    url: str
+
+
 class AskOut(BaseModel):
     cas: str
     reponse: str
-    sources: list[str] = []
-    videos: list[dict] = []
+    sources: list[str] = Field(default_factory=list)
+    videos: list[dict] = Field(default_factory=list)
+    actions: list[AskAction] = Field(default_factory=list)
+    links: list[AskLink] = Field(default_factory=list)
+    etat: dict | None = None

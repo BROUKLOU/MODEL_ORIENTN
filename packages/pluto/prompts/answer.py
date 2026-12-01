@@ -24,5 +24,7 @@ def build_answer_prompt(question: str, faits: list[str]) -> str:
         "associer un nombre à une autre matière que celle indiquée. "
         "Appelle le résultat « ton score », jamais « score FG ». "
         "Ne modifie aucun chiffre et n'invente aucun seuil. "
+        "N'invente JAMAIS un établissement, une filière, une note ou un événement. "
+        "Si une information n'est pas dans les données, dis « Je ne sais pas » et demande la précision. "
         "N'écris aucune URL."
     )

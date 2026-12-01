@@ -1,4 +1,4 @@
-"""Garde-fou de spécialisation : Pluto ne parle qu'orientation tunisienne."""
+"""Garde-fou de spécialisation : ORIENTn ne parle qu'orientation tunisienne."""
 
 SUJETS = (
     "orientation",
@@ -23,6 +23,16 @@ SUJETS = (
     "institut",
     "établissement",
     "etablissement",
+    "esen",
+    "esprit",
+    "supcom",
+    "isamm",
+    "iset",
+    "insat",
+    "enit",
+    "fst",
+    "fsb",
+    "manouba",
     "concours",
     "roadmap",
     "métier",
@@ -53,6 +63,7 @@ SUJETS = (
     "coucou",
     "hello",
     "hey",
+    "orientn",
     "pluto",
     "maths",
     "physique",
@@ -84,7 +95,7 @@ SUJETS = (
 )
 
 REPONSE_HORS_SUJET = (
-    "Je suis Pluto, assistant spécialisé uniquement dans l’orientation "
+    "Je suis ORIENTn, assistant spécialisé uniquement dans l’orientation "
     "universitaire en Tunisie. Je peux t’aider pour le score, les filières, "
     "les facultés, la roadmap professionnelle et la vie universitaire "
     "tunisienne. Je ne réponds pas aux questions en dehors de ce sujet."

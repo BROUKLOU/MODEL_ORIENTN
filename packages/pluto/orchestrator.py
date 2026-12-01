@@ -1,511 +1,518 @@
+"""Conversation autour des scores, des choix et de la préparation à la rentrée."""
+
 import re
+from datetime import datetime, timedelta, timezone
 
-from packages.pluto.conversation import (
-    detecter_profil,
-    est_demande_aide,
-    est_demande_score,
-    est_salutation,
-    formule_pour,
-    message_accueil,
-    message_demande_bac,
-    message_formule,
-    message_salutation,
+from packages.pluto.guardrails.input import question_suspecte
+from packages.pluto.guardrails.scope import REPONSE_HORS_SUJET, hors_sujet
+from packages.pluto.score_flow import (
+    CHAMPS, FG, Profil, demander_bac, demander_notes, detecter_bac,
+    lire_notes, normaliser, profil_actuel,
 )
-from packages.pluto.llm import formuler, generer, generer_web
-from packages.pluto.router import (
-    MOTS_FACULTY,
-    MOTS_RECOMMAND,
-    MOTS_ROADMAP,
-    MOTS_SCORE,
-    MOTS_WEB,
-    _contient,
-    router,
+from packages.pluto.scoring.fg_officiel import GUIDE, SERIES, formule_fg
+from packages.pluto.tools.orientation_catalog import (
+    ANNUAIRE, CAPACITE, campus_pour, chercher_etablissement, choix_avec_score, contient,
+    domaine_dans, etablissements, filtrer_programmes, mots, par_filiere,
+    programmes, region_dans,
 )
-from packages.pluto.tools.faculty import chercher_facultes
-from packages.pluto.tools.faculty_recommend import proposer_facultes
-from packages.pluto.tools.formules import formules_pour
-from packages.pluto.tools.recommend import outil_recommendation
-from packages.pluto.tools.roadmap import summer_prep
-from packages.pluto.tools.score import outil_score
-from packages.scoring.config_loader import load_score_config
+from packages.pluto.tools.roadmap import preparer_rentree
 
-MATIERES = (
-    "maths",
-    "mathematiques",
-    "physique",
-    "francais",
-    "arabe",
-    "philosophie",
-    "svt",
-    "informatique",
-)
-
-# Les clés de droite reprennent exactement celles de score_config_2026.csv.
-MATIERES_NOTES = (
-    ("mathématiques", "mathematiques"),
-    ("mathematiques", "mathematiques"),
-    ("maths", "mathematiques"),
-    ("m", "mathematiques"),
-    ("n.sc.inf", "n_sc_inf"),
-    ("n sc inf", "n_sc_inf"),
-    ("nsi", "n_sc_inf"),
-    ("nscinf", "n_sc_inf"),
-    ("inf", "n_sc_inf"),
-    ("informatique", "n_sc_inf"),
-    ("physique", "physique"),
-    ("français", "francais"),
-    ("francais", "francais"),
-    ("arabe", "arabe"),
-    ("philosophie", "philosophie"),
-    ("svt", "svt"),
-    ("informatique", "informatique"),
-)
-
-EXEMPLE_SCORE = "fg 12 maths 14 nscinf 15"
-EXEMPLE_CONSEIL = "conseil fg 12 maths 14 nscinf 15 seuil informatique 14 seuil droit 16"
+PORTAIL = "https://www.orientation.tn/orient/fr.jsp"
+INSCRIPTION = "https://www.inscription.tn/"
+TAILLE_PAGE = 5
 
 
-def extraire_matiere(question: str) -> str:
-    q = question.lower()
-    for matiere in MATIERES:
-        if matiere in q:
-            return "maths" if matiere == "mathematiques" else matiere
-    return "maths"
+def action(label: str, message: str = "") -> dict:
+    return {"label": label, "message": message or label}
 
 
-def extraire_niveau(question: str) -> str:
-    q = question.lower()
-    if "1ere" in q or "premiere" in q:
-        return "1ere"
-    if "bac+1" in q or "licence" in q:
-        return "bac+1"
-    return "terminale"
-
-
-def _nombre(brut: str) -> float:
-    """Accepte aussi bien 14 que 14,5."""
-    return float(brut.replace(",", "."))
-
-
-def extraire_score(question: str) -> dict:
-    """Lit les nombres avec du code. Aucun appel au modèle ici."""
-    q = question.lower().replace(",", ".")
-
-    m_total = re.search(
-        r"\b(?:mon score|score|total)\s*(?:est|de|vaut)?\s*[:=]?\s*"
-        r"(\d+(?:[.,]\d+)?)\b",
-        q,
-    )
-    if m_total:
-        return {"total": _nombre(m_total.group(1))}
-
-    if re.fullmatch(r"\s*\d+(?:[.,]\d+)?\s*", question):
-        return {"total": _nombre(question.strip().replace(",", "."))}
-
-    m_fg = re.search(r"\b(?:fg|note globale)\s*[:=]?\s*(\d+(?:\.\d+)?)\b", q)
-    if not m_fg:
-        return {"manque": "FG"}
-
-    notes: dict[str, float] = {}
-    for mot, cle in MATIERES_NOTES:
-        m = re.search(rf"\b{mot}\s*[:=]?\s*(\d+(?:\.\d+)?)\b", q)
-        if m and cle not in notes:
-            notes[cle] = _nombre(m.group(1))
-    if not notes:
-        return {"manque": "notes"}
-
-    m_filiere = re.search(r"\bfili[eè]re\s+([a-zà-ÿ\-]+)", q)
+def _reponse(cas: str, texte: str, *, actions=(), liens=None) -> dict:
+    liens = liens or {}
     return {
-        "fg": _nombre(m_fg.group(1)),
-        "notes": notes,
-        "filiere": m_filiere.group(1) if m_filiere else "",
+        "cas": cas, "reponse": texte, "actions": list(actions),
+        "links": [{"label": label, "url": url} for label, url in liens.items()],
+        "sources": list(dict.fromkeys(liens.values())),
     }
 
 
-def extraire_seuils(question: str) -> list[dict]:
-    """Lit les seuils fournis par l'élève. Aucun seuil n'est inventé."""
-    q = question.lower().replace(",", ".")
-    motif = (
-        r"\bseuils?\s*[:=]?\s*(?:de\s+)?"
-        r"([a-zà-ÿ\-]+)\s*[:=]?\s*(\d+(?:\.\d+)?)\b"
-    )
-    seuils: dict[str, float] = {}
-    for m in re.finditer(motif, q):
-        seuils[m.group(1)] = _nombre(m.group(2))
-    return [{"nom": nom, "seuil": valeur} for nom, valeur in seuils.items()]
+def _nombre(valeur: float) -> str:
+    return f"{valeur:.3f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-def extraire_gouvernorat(question: str) -> str:
-    q = question.lower()
-    m = re.search(r"\b(?:gouvernorat|dans|à|a)\s+([a-zà-ÿ\-]+)", q)
-    return m.group(1) if m else ""
+def _score_rappel(profil: Profil) -> str:
+    if profil.fg is None:
+        return ""
+    origine = "saisi" if profil.fg_saisi is not None else "calculé"
+    return f"Ton FG {origine} est de {_nombre(profil.fg)} points."
 
 
-def _calculer(fg: float, notes: dict, filiere: str) -> tuple[float, bool]:
-    """Passe toujours par l'outil de score, jamais par le LLM."""
-    config = load_score_config()
-    resultat = outil_score(fg, notes, filiere or "indicatif")
-    total = resultat["total"]
-    if filiere and filiere != "indicatif":
-        officiel = bool(config.get(filiere))
+def _apres_notes(profil: Profil) -> dict:
+    profil.page, profil.champ = 0, ""
+    resultat = _recommandations(profil)
+    resultat["cas"] = "score"
+    if profil.choix:
+        resultat["reponse"] += "\n\nChoisis une filière ou précise un domaine ou un gouvernorat, par exemple « informatique à Sfax »."
     else:
-        officiel = bool(config)
-    return total, officiel
+        resultat["reponse"] = f"{_score_rappel(profil)}\n\n{resultat['reponse']}"
+    resultat["links"].append({"label": "Formules du bac tunisien, guide 2026", "url": f"{GUIDE}#page=18"})
+    resultat["sources"].append(f"{GUIDE}#page=18")
+    resultat["actions"].append(action("Nouveau calcul"))
+    return resultat
 
 
-def repondre_score(question: str) -> dict:
-    donnees = extraire_score(question)
-
-    if "manque" in donnees:
-        return {
-            "cas": "score",
-            "reponse": (
-                f"Il me manque ton {donnees['manque']}. "
-                "Tu peux me le donner avec tes notes, par exemple fg 12 maths 14 nscinf 15 ?"
-            ),
-        }
-
-    if "total" in donnees:
-        return {
-            "cas": "score",
-            "reponse": (
-                f"Ton total est {donnees['total']}. "
-                "Tu veux qu'on le compare à des filières ?"
-            ),
-        }
-
-    total, officiel = _calculer(
-        donnees["fg"], donnees["notes"], donnees["filiere"]
-    )
-    prefixe = "Ton score" if officiel else "Ton score indicatif"
-    notes = ", ".join(
-        f"{cle}={valeur}" for cle, valeur in donnees["notes"].items()
-    )
-    return {
-        "cas": "score",
-        "reponse": (
-            f"Valeurs lues : FG={donnees['fg']}, {notes}.\n"
-            f"{prefixe} = {total}."
-        ),
-    }
+def _ligne_score(choix: dict) -> str:
+    if choix["T"] is not None:
+        texte = f"score T {_nombre(choix['T'])}"
+        if choix["ecart"] is not None:
+            ecart = choix["ecart"]
+            texte += f" · repère 2025 {_nombre(choix['reference'])} ({'+' if ecart >= 0 else '−'}{_nombre(abs(ecart))} pt)"
+        else:
+            texte += " · repère 2025 non publié"
+        return texte
+    if choix["manquantes"]:
+        return "note à compléter : " + ", ".join(CHAMPS[c][0] for c in choix["manquantes"])
+    if choix.get("reference") is not None:
+        return f"repère 2025 {_nombre(choix['reference'])}"
+    return ""
 
 
-def repondre_recommand(question: str) -> dict:
-    seuils = extraire_seuils(question)
-    if not seuils:
-        return {
-            "cas": "recommend",
-            "reponse": (
-                "Il me manque les seuils officiels pour comparer. "
-                "Tu les as ? Donne-les moi et je te réponds tout de suite."
-            ),
-        }
+def _recommandations(profil: Profil, filiere: str = "") -> dict:
+    lignes = filtrer_programmes(profil)
+    groupes = par_filiere(lignes)
+    if filiere and filiere not in groupes:
+        profil.choix = []
+        return _reponse("recommend", "Je n’ai trouvé aucun établissement pour cette filière avec tes filtres.", actions=[action("Toutes les filières")])
 
-    donnees = extraire_score(question)
-    if "manque" in donnees:
-        return {
-            "cas": "recommend",
-            "reponse": (
-                f"Il me manque ton {donnees['manque']}. "
-                "Tu veux me le donner ?"
-            ),
-        }
+    if not lignes:
+        profil.etape, profil.choix = "resultats", []
+        return _reponse(
+            "recommend", "Aucune filière trouvée avec ces critères. Tu peux changer de domaine ou de gouvernorat.",
+            actions=[action("Toutes les filières"), action("Calculer mon score")],
+        )
 
-    if "total" in donnees:
-        total = donnees["total"]
+    profil.etape = "resultats"
+    resultats = list(groupes[filiere]) if filiere else [groupe[0] for groupe in groupes.values()]
+    debut = profil.page * TAILLE_PAGE
+    if debut >= len(resultats):
+        profil.page = debut = 0
+    page = resultats[debut:debut + TAILLE_PAGE]
+    profil.choix = [p["code"] if filiere else f"filiere:{p['code'][-3:]}" for p in page]
+    filtres = " · ".join(filter(None, (profil.filtre or profil.domaine, profil.region)))
+    titre = f"Établissements · {page[0]['nom']}" if filiere else "Filières à explorer"
+    if filtres:
+        titre += f" · {filtres}"
+    if not filiere and profil.fg is not None:
+        titre = f"{_score_rappel(profil)}\n\n{titre}"
+    texte, actions = [titre], []
+    for index, choix in enumerate(page, 1):
+        campus = campus_pour(choix)
+        detail = _ligne_score(choix)
+        if filiere:
+            titre_choix = f"{campus['nom']} · #{choix['code']}"
+            message = f"Choisir #{choix['code']}"
+        else:
+            titre_choix = f"{choix['nom']} · exemple : {campus['nom']}"
+            message = f"Voir la filière #{choix['code'][-3:]}"
+        texte.append(f"{index}. {titre_choix}" + (f" · {detail}" if detail else ""))
+        actions.append(action(campus["nom"] if filiere else choix["nom"], message))
+    if debut + len(page) < len(resultats):
+        message = f"Plus d’établissements #{filiere}" if filiere else "Autres filières"
+        actions.append(action("Voir la suite", message))
+    if profil.fg is None:
+        actions.append(action("Calculer mon score"))
+    if profil.fg is not None:
+        texte.append("Scores T avant bonification géographique. Les repères 2025 varient selon le bac et ne garantissent aucune affectation.")
+    return _reponse("recommend", "\n\n".join(texte), actions=actions, liens={"Tableaux du tour principal 2026": CAPACITE})
+
+
+def _liste_etablissements(profil: Profil, ids: list[str], titre: str) -> dict:
+    if not ids:
+        return _reponse("faculty", "Je n’ai pas trouvé d’établissement correspondant. Essaie son nom complet, son sigle ou un gouvernorat.")
+    campus = etablissements()
+    ids = ids[:TAILLE_PAGE]
+    profil.choix = [f"campus:{identifiant}" for identifiant in ids]
+    profil.etape = "etablissements"
+    actions = [action(campus[key]["nom"], f"Fiche établissement {key}" if key.isascii() else campus[key]["nom"]) for key in ids]
+    lignes = [f"{i}. {campus[key]['nom']}" for i, key in enumerate(ids, 1)]
+    return _reponse("faculty", titre + "\n\n" + "\n".join(lignes), actions=actions, liens={"Annuaire public des établissements": ANNUAIRE})
+
+
+def _fiche(profil: Profil, identifiant: str, programme: dict | None = None, vue: str = "") -> dict:
+    campus = etablissements().get(identifiant)
+    if not campus:
+        return _reponse("faculty", "Quel établissement veux-tu consulter ? Indique son nom, son sigle ou le code de la filière.")
+    if profil.etablissement != identifiant:
+        profil.code, profil.champ = "", ""
+    profil.etablissement = identifiant
+    profil.etape = "fiche"
+    if programme and programme["code"] != profil.code:
+        profil.code, profil.champ = programme["code"], ""
+    programme = programmes().get(profil.code)
+    offres = [p for p in programmes().values() if p["etablissement"] == identifiant]
+    liens = {}
+    if campus.get("site"):
+        liens["Site de l’établissement"] = campus["site"]
+    liens.update(campus.get("liens", {}))
+    if campus.get("lat") and campus.get("lon"):
+        lat, lon = float(campus["lat"]), float(campus["lon"])
+        liens["Campus sur la carte"] = f"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=16/{lat}/{lon}"
+    cadre = f"{campus['nom']}" + (f" · {campus['region']}" if campus.get("region") else "")
+    universite = next((p["universite"] for p in offres if p["universite"]), "")
+    if universite and not vue:
+        cadre += f"\n{universite}"
+    lignes, actions = [cadre], []
+
+    if programme and not vue:
+        choix = choix_avec_score(programme, profil)
+        detail = [f"Ton choix · {programme['nom']} (#{programme['code']})"]
+        if programme["specialite_ar"] != programme["nom_ar"]:
+            detail.append(f"Parcours indiqués dans le guide · {programme['specialite_ar']}")
+        if profil.bac and profil.bac not in programme["sections"]:
+            detail.append(f"Ce code n’est pas ouvert au bac {SERIES[profil.bac][0]} dans le tableau du tour principal 2026.")
+        score = _ligne_score(choix)
+        if score:
+            detail.append(score[0].upper() + score[1:])
+        if choix["formule"]:
+            detail.append(f"Formule · {choix['formule']} · {choix['places']} place(s) dans cette section au tour principal 2026.")
+        if choix.get("condition"):
+            detail.append("Cette section du bac est soumise à une condition supplémentaire. Vérifie la ligne du guide.")
+        if programme["conditions_ar"]:
+            detail.append(f"Conditions du guide · {programme['conditions_ar']}")
+        source = choix.get("source") or next(iter(programme["sections"].values()))["source"]
+        liens["Ligne du guide du tour principal 2026"] = source
+        if choix["T"] is not None:
+            detail.append("Score T avant bonification géographique.")
+        if profil.fg is not None and choix["manquantes"]:
+            actions.append(action("Compléter le score T"))
+        lignes.append("\n".join(detail))
+
+    if vue in ("", "formations"):
+        pertinentes = [p for p in offres if not profil.bac or profil.bac in p["sections"]]
+        affichage = pertinentes or offres
+        if affichage:
+            plafond = min(len(affichage), 18 if vue == "formations" else TAILLE_PAGE)
+            titre = "Filières ouvertes à ton bac" if profil.bac and pertinentes else "Filières du catalogue"
+            lignes.append(titre + f" · {plafond} sur {len(affichage)}\n" + "\n".join(
+                f"• {p['nom']} · #{p['code']}" for p in affichage[:plafond]
+            ))
+            if not programme or vue == "formations":
+                actions.extend(action(p["nom"], f"Choisir #{p['code']}") for p in affichage[:TAILLE_PAGE])
+            if vue != "formations" and len(affichage) > TAILLE_PAGE:
+                actions.append(action("Voir les formations", "Formations de cette faculté"))
+        elif vue == "formations" or not programme:
+            lignes.append("Je n’ai pas de filière du tour principal 2026 liée à cet établissement. Consulte le site de l’établissement pour ses conditions et ses formations.")
+
+    if vue in ("", "clubs"):
+        clubs = campus.get("clubs", [])
+        pages_clubs = any("club" in mots(label) or "etudiante" in mots(label) for label in liens)
+        if clubs:
+            lignes.append("Clubs recensés · " + ", ".join(clubs) + ". Vérifie les modalités d’adhésion auprès du campus.")
+        elif pages_clubs:
+            lignes.append("Consulte la page de vie étudiante pour la liste des clubs et les modalités d’adhésion.")
+        else:
+            lignes.append("Je n’ai pas de liste de clubs vérifiée pour cet établissement. Le site du campus ou la scolarité peut te renseigner.")
+
+    if vue in ("", "events"):
+        aujourdhui = datetime.now(timezone(timedelta(hours=1))).date().isoformat()
+        evenements = [event for event in campus.get("evenements", []) if event["jusqu_au"] >= aujourdhui]
+        pages_events = any("evenements" in mots(label) or "actualites" in mots(label) for label in liens)
+        if evenements:
+            lignes.append("Événements annoncés\n" + "\n".join(f"• {event['nom']} · {event['detail']}" for event in evenements))
+        elif pages_events:
+            lignes.append("Événements et activités · les liens du campus donnent le programme et les dates à jour.")
+        else:
+            lignes.append("Je n’ai pas de calendrier d’événements vérifié pour cet établissement. Consulte les annonces du campus pour les prochaines dates.")
+    if vue == "contact":
+        lignes.append("Pour contacter la scolarité ou consulter les annonces d’inscription, ouvre le site de l’établissement.")
+    if vue == "carte":
+        lignes.append("Ouvre la carte pour localiser le campus." if "Campus sur la carte" in liens else "Les coordonnées de ce campus ne figurent pas dans l’annuaire.")
+    if not liens:
+        liens["Annuaire public des établissements"] = ANNUAIRE
+    actions = [action("Créer ma feuille de route", "Roadmap pour ce choix"), *actions]
+    if profil.bac and profil.fg is None:
+        actions.append(action("Reprendre le calcul", "Continuer mes notes"))
+    return _reponse("faculty", "\n\n".join(lignes), actions=actions[:8], liens=liens)
+
+
+FAQ = (
+    (("licence", "lmd", "mastere", "mastère", "master"), "Une licence se déroule généralement en trois ans après le bac. Elle peut mener à un mastère, à des concours selon le parcours ou à une insertion professionnelle. Compare surtout les parcours proposés et les conditions d’accès."),
+    (("bourse", "foyer", "logement", "restaurant universitaire"), "Les demandes de bourse et de logement se font auprès de l’office des œuvres universitaires de ton établissement. Vérifie l’office de rattachement, ses conditions et le calendrier de l’année concernée. Prépare les pièces demandées avant la période de dépôt."),
+    (("bonification", "bonus geographique"), "Le guide prévoit une majoration de 7 % pour certaines filières en fonction du gouvernorat du lycée ou du centre d’examen, avec des exceptions. Le chat affiche le score T avant majoration. Vérifie l’éligibilité de ton code dans les listes du guide."),
+    (("inscription", "inscrire", "rentree", "documents"), "Une fois affecté, vérifie les annonces de l’établissement, effectue l’inscription en ligne si elle est demandée et conserve le reçu. La scolarité communique le dossier et les dates propres au campus."),
+    (("reorientation", "reaffectation", "changer d orientation"), "Les procédures de réaffectation et de réorientation dépendent de la session et du motif. Consulte le portail et l’université visée pour les filières ouvertes, les délais, les épreuves éventuelles et les justificatifs."),
+    (("fiche de choix", "calendrier", "orientation", "affectation"), "Vérifie les codes et conditions de chaque filière, prépare plusieurs choix classés par préférence et consulte le calendrier de ta session sur le portail. Conserve le reçu après l’enregistrement de tes choix."),
+)
+
+DEBOUCHES = {
+    "Informatique et numérique": "développement logiciel, analyse de données et administration de systèmes",
+    "Économie et gestion": "comptabilité, finance, marketing et gestion de projet",
+    "Droit et sciences politiques": "administration, conformité et fonctions juridiques, selon le diplôme ou le concours exigé",
+    "Sciences humaines et éducation": "enseignement, intervention sociale, recherche et médiation, selon les études et concours poursuivis",
+    "Langues et lettres": "traduction, communication, édition et enseignement selon ta spécialité",
+    "Arts et design": "design graphique, production audiovisuelle et métiers de la création",
+    "Tourisme et sport": "gestion d’activités touristiques, événementiel et animation sportive, selon la filière",
+    "Sciences et technologies": "laboratoire, qualité, maintenance et études techniques selon la spécialité",
+    "Architecture et prépas scientifiques": "poursuite d’études en ingénierie ou architecture selon le parcours et les concours",
+    "Santé et médecine": "professions médicales, paramédicales ou de laboratoire selon le diplôme et les conditions d’exercice",
+    "Agronomie et environnement": "production agricole, qualité agroalimentaire et gestion de l’environnement",
+}
+
+
+def _roadmap(question: str, profil: Profil) -> dict:
+    q = mots(question)
+    semaines = re.search(r"\b(\d+)\s*semaines?\b", normaliser(question))
+    heures = re.search(r"\b(\d+)\s*h(?:eures?)?\b", normaliser(question))
+    if (semaines and not 1 <= int(semaines[1]) <= 12) or (heures and not 1 <= int(heures[1]) <= 20):
+        return _reponse("roadmap", "Choisis entre 1 et 12 semaines, avec 1 à 20 heures de travail par semaine.")
+    if semaines:
+        profil.semaines = int(semaines[1])
+    if heures:
+        profil.heures = int(heures[1])
+    objectif = re.search(r"(?:objectif(?: de)?\s*[:=]?\s*|pour devenir\s+)([^.!?\n]{1,140})", question, re.I)
+    if objectif:
+        profil.objectif = objectif[1].strip()
+    programme = programmes().get(profil.code)
+    campus = etablissements().get(profil.etablissement, {})
+    sujet = domaine_dans(q)
+    if campus and not programme and not sujet:
+        offres = [p for p in programmes().values() if p["etablissement"] == profil.etablissement]
+        if profil.bac:
+            offres = [p for p in offres if profil.bac in p["sections"]]
+        if len(offres) == 1:
+            programme = offres[0]
+            profil.code = programme["code"]
+        elif offres:
+            return _fiche(profil, profil.etablissement, vue="formations")
+    if programme:
+        domaine = domaine_dans(programme["nom"]) or programme["domaine"]
     else:
-        total, _ = _calculer(
-            donnees["fg"], donnees["notes"], donnees["filiere"]
+        domaine = sujet or profil.domaine
+    if not domaine:
+        return _reponse(
+            "roadmap", "Quelle filière veux-tu préparer ? Sélectionne une formation ou écris par exemple « roadmap pour le droit, 6 semaines, 3 h par semaine ».",
+            actions=[action("Voir les formations", "Formations de cette faculté")] if campus else [action("Voir les filières")],
+        )
+    profil.domaine, profil.etape = domaine, "roadmap"
+    texte = preparer_rentree(profil, programme["nom"] if programme else domaine, domaine, campus.get("nom", ""), profil.objectif)
+    return _reponse(
+        "roadmap", texte,
+        actions=[action("Adapter à 2 semaines", "Roadmap sur 2 semaines"), action("Adapter à 6 semaines", "Roadmap sur 6 semaines")],
+        liens={"Site du campus": campus["site"]} if campus.get("site") else {},
+    )
+
+
+def _orientation(question: str, profil: Profil) -> dict:
+    q = mots(question)
+    if q in ("annule", "annuler", "recommencer", "reset", "nouvelle discussion"):
+        return {**_reponse("accueil", "La discussion a été réinitialisée.", actions=[action("Calculer mon score"), action("Voir les filières")]), "etat": None}
+
+    if match := re.search(r"(?:#|^)(\d{5})(?!\d)", question):
+        code = match[1]
+        if programme := programmes().get(code):
+            return _fiche(profil, programme["etablissement"], programme)
+        return _reponse("faculty", f"Le code {code} ne figure pas dans le catalogue du tour principal 2026.")
+
+    if match := re.fullmatch(r"(voir la filiere|plus d etablissements) (\d{3})", q):
+        profil.page = profil.page + 1 if match[1].startswith("plus") else 0
+        return _recommandations(profil, match[2])
+
+    if match := re.fullmatch(r"fiche etablissement ([A-Za-z0-9]+)", q):
+        return _fiche(profil, match[1])
+
+    if re.fullmatch(r"[1-5]", q) and question.strip().isdigit() and profil.etape in ("resultats", "etablissements") and int(q) <= len(profil.choix):
+        choix = profil.choix[int(q) - 1]
+        if choix.startswith("campus:"):
+            return _fiche(profil, choix.split(":", 1)[1])
+        if choix.startswith("filiere:"):
+            profil.page = 0
+            return _recommandations(profil, choix.split(":", 1)[1])
+        if programme := programmes().get(choix):
+            return _fiche(profil, programme["etablissement"], programme)
+
+    calcule = bool(re.search(r"\b(?:calcul\w*|mes notes|mon fg|score bac)\b", q))
+    formule = contient(q, "formule")
+    bac = detecter_bac(question, attente=profil.etape == "bac")
+    if bac and bac != profil.bac and ("bac" not in q or not any(k in q for k in ("ouvert", "compatible", "accepte", "admis"))):
+        if profil.bac:
+            profil.notes, profil.fg_saisi = {}, None
+        profil.bac = bac
+        profil.code, profil.champ = "", ""
+        profil.etape = "notes"
+    if formule and (bac or profil.bac or "bac" in q or "fg" in q):
+        if profil.bac:
+            texte = f"Bac {SERIES[profil.bac][0]} · FG = {formule_fg(profil.bac)}. Le score T ajoute la formule spécifique de la filière."
+        else:
+            texte = "\n".join(f"• {serie[0]} · FG = {formule_fg(cle)}" for cle, serie in SERIES.items())
+        return _reponse("score", texte, actions=[action("Calculer mon score")], liens={"Tableau des formules": f"{GUIDE}#page=18"})
+
+    controle = "session de controle" in q or "session controle" in q or q == "controle"
+    if controle and (calcule or q == "session de controle" or q == "controle" or profil.etape in ("bac", "notes")):
+        if profil.session != "controle":
+            profil.notes, profil.fg_saisi = {}, None
+            profil.session, profil.etape = "controle", "notes"
+        if not profil.bac:
+            return demander_bac(profil)
+        if profil.fg is None:
+            profil.champ = ""
+
+    if match := FG.search(normaliser(question)):
+        valeur = float(match[1].replace(",", "."))
+        if not 0 <= valeur <= 200:
+            return _reponse("score", "Le FG du bac tunisien est exprimé en points sur 200. Saisis une valeur entre 0 et 200.")
+        profil.fg_saisi, profil.champ = valeur, ""
+        if not profil.bac:
+            return demander_bac(profil)
+        return _apres_notes(profil)
+
+    if q == "completer le score t" and profil.code in programmes():
+        choix = choix_avec_score(programmes()[profil.code], profil)
+        if choix["manquantes"]:
+            return demander_notes(profil, choix["manquantes"][0])
+
+    attendu = profil.champ if profil.champ in CHAMPS and profil.etape in ("notes", "fiche") else ""
+    notes, erreurs = lire_notes(question, profil, attendu)
+    if erreurs:
+        return _reponse("score", f"Vérifie {' et '.join(erreurs)}. Les notes doivent être comprises entre 0 et 20.")
+    if notes:
+        profil.notes.update(notes)
+        if profil.bac and all(champ in profil.notes for champ in SERIES[profil.bac][2]):
+            profil.fg_saisi = None
+        if not profil.bac:
+            return demander_bac(profil)
+        if profil.fg is None:
+            return demander_notes(profil)
+        if profil.code in programmes() and profil.etape in ("fiche", "roadmap"):
+            choix = choix_avec_score(programmes()[profil.code], profil)
+            if attendu and choix["manquantes"]:
+                return demander_notes(profil, choix["manquantes"][0])
+            profil.champ = ""
+            return _fiche(profil, profil.etablissement)
+        return _apres_notes(profil)
+    if bac or calcule or controle:
+        if not profil.bac:
+            return demander_bac(profil)
+        if profil.fg is None:
+            return demander_notes(profil)
+        return _apres_notes(profil)
+
+    if any(contient(q, terme) for terme in ("bonjour", "salut", "bonsoir", "slt", "hello", "aide moi")) and len(q.split()) <= 3:
+        return _reponse(
+            "accueil", "Je peux calculer ton score du bac tunisien, comparer les filières, ouvrir la fiche d’un campus et préparer ta rentrée.",
+            actions=[action("Calculer mon score"), action("Voir les filières"), action("Facultés à Tunis")],
         )
 
-    resultats = outil_recommendation(total, seuils, limite=3)
-    lignes = [
-        f"- {r['nom']} : {'oui' if r['admissible'] else 'non'}"
-        for r in resultats
-    ]
-    return {
-        "cas": "recommend",
-        "reponse": (
-            "Voilà ce qui te correspond :\n"
-            + "\n".join(lignes)
-            + "\nTu veux qu'on regarde une autre filière ?"
-        ),
-    }
+    vue = next((cle for cle, motif in (
+        ("clubs", r"clubs?|vie etudiante|associations?"),
+        ("events", r"events?|evenements?|actualites|activites?|portes ouvertes"),
+        ("contact", r"contacts?|adresse|telephone|site officiel"),
+        ("carte", r"carte|itineraire|localisation"),
+        ("formations", r"formations|programmes"),
+    ) if re.search(rf"\b(?:{motif})\b", q)), "")
+    route = bool(re.search(r"\b(?:road ?map|feuille de route|summer prep|plan d ete|plan de preparation|preparer ma rentree)\b", q))
+    ids = chercher_etablissement(question)
+    if len(ids) > 1:
+        return _liste_etablissements(profil, ids, "Quel établissement veux-tu ouvrir ?")
+    if ids:
+        if route:
+            if profil.etablissement != ids[0]:
+                profil.code, profil.champ = "", ""
+            profil.etablissement = ids[0]
+        else:
+            return _fiche(profil, ids[0], vue=vue)
+    if route or (profil.etape == "roadmap" and re.search(r"\b\d+\s*(?:semaines?|h|heures?)\b", q)):
+        return _roadmap(question, profil)
+    if vue and profil.etablissement:
+        return _fiche(profil, profil.etablissement, vue=vue)
 
-
-def repondre_faculty(question: str) -> dict:
-    gouvernorat = extraire_gouvernorat(question)
-    resultats = chercher_facultes(gouvernorat=gouvernorat, limite=5)
-    if not resultats:
-        return {
-            "cas": "faculty",
-            "reponse": (
-                "Je n'ai rien trouvé là. "
-                "Tu veux essayer un autre gouvernorat ?"
-            ),
-        }
-    lignes = [f"- {f['nom']}" for f in resultats[:3]]
-    return {
-        "cas": "faculty",
-        "reponse": (
-            "J'ai trouvé ça :\n"
-            + "\n".join(lignes)
-            + "\nTu veux en voir d'autres ?"
-        ),
-    }
-
-
-def detecter_intents(question: str) -> set[str]:
-    """Une phrase peut demander plusieurs services à la fois."""
-    intents: set[str] = set()
-    if _contient(question, MOTS_ROADMAP):
-        intents.add("roadmap")
-    if _contient(question, MOTS_RECOMMAND):
-        intents.add("recommend")
-    if _contient(question, MOTS_SCORE):
-        intents.add("score")
-    if _contient(question, MOTS_WEB):
-        intents.add("web")
-    q = question.lower()
-    if "web" in intents:
-        # « événements universitaires » n'est pas une demande de liste de facultés.
-        if _contient(
-            question,
-            ("facult", "carte", "institut", "établissement", "etablissement"),
-        ):
-            intents.add("faculty")
-    elif _contient(question, MOTS_FACULTY):
-        intents.add("faculty")
-
-    if "astuce" in q or "guide" in q or "révis" in q or not intents:
-        intents.add("rag")
-    return intents
-
-
-def _attend_bac(historique: list[dict]) -> bool:
-    """Le dernier message du bot demandait-il le bac de l'élève ?"""
-    for message in reversed(historique):
-        if message.get("role") == "assistant":
-            return "c'est quoi ton bac" in str(message.get("content", "")).lower()
-    return False
-
-
-def _style(
-    question: str,
-    cas: str,
-    texte: str,
-    sources: list[str] | None = None,
-    videos: list[dict] | None = None,
-) -> dict:
-    """Fait reformuler un résultat déterministe par le modèle, avec repli."""
-    try:
-        reponse = formuler(question, [texte])
-    except Exception:
-        reponse = texte
-    sortie: dict = {"cas": cas, "reponse": reponse}
-    if sources is not None:
-        sortie["sources"] = sources
-    if videos is not None:
-        sortie["videos"] = videos
-    return sortie
-
-
-def _lignes_facultes(total: float | None = None) -> list[str]:
-    """Facultés et spécialités du guide, avec score 2025 de référence."""
-    choix = total if total is not None and total >= 100 else None
-    resultats = proposer_facultes(choix, limite=3)
-    lignes = []
-    for resultat in resultats:
-        specialite = re.split(r"\s+\d+\s+Ans", resultat["filiere"])[0].strip()
-        if len(specialite) > 75:
-            specialite = specialite[:75] + "…"
-        lignes.append(
-            f"- {resultat['etablissement']} — {specialite} "
-            f"(référence 2025 : {resultat['score_2025']})"
-        )
-    return lignes
-
-
-def orchestrer(question: str, historique: list[dict] | None = None) -> dict:
-    """Agent spécialisé : combine les outils nécessaires en une réponse."""
-    historique = historique or []
-    q = question.lower()
-
-    if est_salutation(question):
-        return _style(question, "accueil", message_salutation()["reponse"])
-
-    profil_courant = detecter_profil([], question)
-    profil = detecter_profil(historique, question) or profil_courant
-    donnees_score = extraire_score(question)
-
-    # 0aa. Formules de score par section de bac.
-    if "formule" in q and any(
-        mot in q for mot in ("bac", "section", "calcul", "score")
-    ):
-        type_bac = ""
-        if "général" in q or "general" in q:
-            type_bac = "GENERAL"
-        elif "technologique" in q or "techno" in q:
-            type_bac = "TECHNOLOGIQUE"
-        elif "stm" in q:
-            type_bac = "STMG"
-        elif "professionnel" in q or " pro " in q:
-            type_bac = "PROFESSIONNEL"
-
-        formules = formules_pour(type_bac, limite=5)
-        if formules:
-            lignes = [
-                f"- {f['formule']} (page {f['source_page']})" for f in formules
-            ]
-            titre = f"pour le bac {type_bac.lower()}" if type_bac else "du guide officiel"
-            return _style(
-                question,
-                "score",
-                f"Formules de score {titre} :\n" + "\n".join(lignes),
+    region = region_dans(question)
+    domaine = domaine_dans(question)
+    if re.search(r"\b(?:metiers?|debouches?|carrieres?|emplois?|stages?)\b", q):
+        programme = programmes().get(profil.code)
+        if programme:
+            domaine = domaine or domaine_dans(programme["nom"]) or programme["domaine"]
+        if domaine:
+            return _reponse(
+                "rag", f"Pistes à explorer en {domaine.lower()} · {DEBOUCHES[domaine]}. "
+                "Pour comparer les parcours, regarde le contenu des stages et les études exigées pour le métier qui t’intéresse.",
+                actions=[action("Créer ma feuille de route", f"Roadmap en {domaine}")],
             )
+    if q in ("autres filieres", "plus de filieres", "suivant"):
+        profil.page += 1
+        return _recommandations(profil)
+    if q in ("toutes les filieres", "sans filtre"):
+        profil.region = profil.domaine = profil.filtre = ""
+        profil.page = 0
+        return _recommandations(profil)
 
-    # 0a. « Propose des facultés selon mon score » : on passe par les filières.
-    q = question.lower()
-    if "propose" in q and "facult" in q:
-        if not profil:
-            return _style(question, "score", message_demande_bac()["reponse"])
-        score = donnees_score.get("total") if "total" in donnees_score else None
-        if score is None:
-            for message in reversed(historique):
-                if message.get("role") == "assistant":
-                    correspondance = re.search(
-                        r"score\s*(?:est|de)?\s*(\d+(?:[.,]\d+)?)",
-                        str(message.get("content", "")).lower(),
-                    )
-                    if correspondance:
-                        score = _nombre(correspondance.group(1))
-                        break
-        resultats = proposer_facultes(score, limite=3)
-        if not resultats:
-            return _style(
-                question,
-                "faculty",
-                "Je n'ai pas de faculté informatique vérifiée à proposer.",
-            )
-        lignes = [
-            f"- {r['etablissement']} (score 2025 : {r['score_2025']})"
-            for r in resultats
-        ]
-        return _style(
-            question,
-            "faculty",
-            f"Pour ton bac {profil}, voici des licences informatique :\n"
-            + "\n".join(lignes),
-        )
+    trouver_fac = bool(re.search(r"\b(?:universites?|facultes?|fac|ecoles?|instituts?|etablissements?)\b", q))
+    recommander = bool(re.search(r"\b(?:propose|recommande|suggere|choix|conseille)\b", q) and (trouver_fac or "score" in q or "filiere" in q))
+    if recommander and "score" in q and profil.fg is None:
+        profil.region = region or profil.region
+        profil.domaine = domaine or profil.domaine
+        return demander_notes(profil) if profil.bac else demander_bac(profil)
+    if trouver_fac and region and not (domaine or recommander or profil.etape == "resultats"):
+        ids = [key for key, campus in etablissements().items() if region_dans(campus.get("region", "")) == region]
+        return _liste_etablissements(profil, ids, f"Établissements à explorer · {region}")
+    if vue in ("clubs", "events", "contact", "carte"):
+        return _reponse("faculty", "De quel établissement parles-tu ? Indique par exemple « clubs de l’INSAT » ou « événements ISI ».")
 
-    # 0. Score demandé sans profil : on demande d'abord le bac.
-    if est_demande_score(question) and not profil and "manque" in donnees_score:
-        return _style(question, "score", message_demande_bac()["reponse"])
+    if any(k in q for k in ("c est quoi", "qu est ce", "que signifie", "quelle difference", "comment", "quand", "date", "documents", "bourse", "foyer", "bonus")):
+        for termes, texte in FAQ:
+            if any(contient(q, mots(terme)) for terme in termes):
+                liens = {"Portail de l’orientation": PORTAIL}
+                if "inscription" in termes:
+                    liens["Inscription universitaire"] = INSCRIPTION
+                return _reponse("rag", texte, liens=liens)
 
-    # 0b. L'élève vient de répondre à la question sur son bac : on donne la formule.
-    if profil and _attend_bac(historique):
-        return _style(question, "score", message_formule(profil)["reponse"])
+    cherche_formation = recommander or bool(re.search(r"\b(?:filieres?|licences?|recommandations?|formations?)\b", q))
+    if domaine or region or cherche_formation:
+        profil.page = 0
+        if region:
+            profil.region = region
+        if domaine:
+            profil.domaine = domaine
+            profil.filtre = ""
+        # Une mention précise, comme « licence en psychologie », filtre les formations.
+        titre = re.search(r"\blicence (?:en |d )?(.+?)(?: dans | a |$)", q)
+        precisions = ("psychologie", "medecine", "informatique de gestion", "genie civil", "genie mecanique", "journalisme", "pharmacie", "architecture")
+        if titre and not normaliser(titre[1]).startswith("selon "):
+            profil.filtre = titre[1]
+        elif not profil.filtre:
+            profil.filtre = next((terme for terme in precisions if contient(q, terme)), "")
+        return _recommandations(profil)
 
-    # 1. L'élève se présente : on l'accueille et on lui propose un menu.
-    if profil_courant and router(question) == "rag" and not est_demande_score(question):
-        return _style(question, "accueil", message_accueil(profil_courant)["reponse"])
+    if q in ("oui", "ok", "d accord") and profil.etape == "preferences":
+        return _recommandations(profil)
+    if trouver_fac:
+        return _reponse("faculty", "Quel établissement ou quel gouvernorat veux-tu explorer ?", actions=[action("Facultés à Tunis"), action("Facultés à Sfax")])
+    if profil.etape == "bac" and (len(q.split()) <= 4 or "bac" in q):
+        return demander_bac(profil)
+    if profil.etape == "notes" and re.search(r"\d", q) and profil.bac and profil.fg is None:
+        return demander_notes(profil)
+    if any(contient(q, terme) for terme in ("score", "fg")):
+        if profil.fg is not None:
+            return _apres_notes(profil)
+        return demander_notes(profil) if profil.bac else demander_bac(profil)
+    for termes, texte in FAQ:
+        if any(contient(q, mots(terme)) for terme in termes):
+            return _reponse("rag", texte, liens={"Portail de l’orientation": PORTAIL})
+    if hors_sujet(question):
+        return _reponse("refuse", REPONSE_HORS_SUJET)
+    return _reponse(
+        "rag", "Tu peux me préciser ce que tu veux savoir sur l’orientation ? Indique une filière, un établissement ou une démarche.",
+        actions=[action("Voir les filières"), action("Calculer mon score"), action("Facultés à Tunis")],
+    )
 
-    # 2. Il demande de l'aide : même menu, avec le profil retenu.
-    if profil and est_demande_aide(question):
-        return _style(question, "accueil", message_accueil(profil)["reponse"])
 
-    # 3. Il veut calculer : on donne la formule, puis on calcule si possible.
-    if (
-        profil
-        and router(question) != "recommend"
-        and (est_demande_score(question) or "manque" not in donnees_score)
-    ):
-        formule = formule_pour(profil)
-        donnees = donnees_score
-        if "manque" in donnees:
-            return _style(question, "score", message_formule(profil)["reponse"])
-
-        if "total" in donnees:
-            total = donnees["total"]
-            lignes = _lignes_facultes(total)
-            return _style(
-                question,
-                "score",
-                f"Ton score est {total}. Facultés et spécialités à explorer :\n"
-                + "\n".join(lignes),
-            )
-
-        total, _ = _calculer(
-            donnees["fg"], donnees["notes"], donnees.get("filiere") or profil
-        )
-        valeurs = (
-            f"FG={donnees['fg']}, "
-            f"M={donnees['notes'].get('mathematiques', '?')}, "
-            f"N.Sc.Inf={donnees['notes'].get('n_sc_inf', '?')}"
-        )
-        lignes = _lignes_facultes(total)
-        return _style(
-            question,
-            "score",
-            f"Valeurs lues : {valeurs}.\n"
-            f"Formule : {formule}\n"
-            f"Résultat : ton score = {total}.\n"
-            "Facultés et spécialités à explorer :\n"
-            + "\n".join(lignes),
-        )
-
-    principal = router(question)
-    intents = detecter_intents(question)
-
-    morceaux: list[str] = []
-    sources: list[str] = []
-    videos: list[dict] = []
-    deja_formule = False
-
-    if "score" in intents:
-        morceaux.append(repondre_score(question)["reponse"])
-
-    if "recommend" in intents:
-        morceaux.append(repondre_recommand(question)["reponse"])
-
-    if "faculty" in intents:
-        morceaux.append(repondre_faculty(question)["reponse"])
-
-    if "roadmap" in intents:
-        resultat = summer_prep(
-            extraire_matiere(question), extraire_niveau(question), limit=3
-        )
-        etapes = [e["tache"] for e in resultat.get("etapes", [])]
-        morceaux.append(
-            "Roadmap courte : " + " ; ".join(etapes[:4])
-            + ". Tu veux une autre matière ?"
-        )
-
-    if "web" in intents:
-        resultat = generer_web(question)
-        morceaux.append(resultat["reponse"])
-        sources.extend(resultat.get("sources", []))
-        deja_formule = True
-
-    if "rag" in intents:
-        resultat = generer(question)
-        morceaux.append(resultat["reponse"])
-        sources.extend(resultat.get("sources", []))
-        deja_formule = True
-
-    if not morceaux:
-        return {
-            "cas": principal,
-            "reponse": "Cet outil n'est pas encore branché sur l'orchestrateur.",
-        }
-
-    texte = "\n\n".join(morceaux)
-    if not deja_formule:
-        texte = _style(question, principal, texte)["reponse"]
-
-    return {
-        "cas": principal,
-        "reponse": texte,
-        "sources": sources,
-        "videos": videos,
-    }
+def orchestrer(question: str, historique: list[dict] | None = None, etat: dict | None = None) -> dict:
+    profil = profil_actuel(etat)
+    if question_suspecte(question):
+        return _reponse("refuse", "Je ne peux pas répondre à cette question.") | {"etat": profil.model_dump()}
+    q = mots(question)
+    nouveau = re.search(r"\b(?:nouveau calcul|recommenc(?:e|er) (?:mon|le) calcul)\b", q)
+    demande_calcul = re.search(r"\bcalcul(?:e|er|ez) (?:moi )?(?:mon|le|un) (?:score|fg)\b", q)
+    if nouveau or (profil.fg is not None and demande_calcul and not contient(q, "formule")):
+        profil = Profil()
+    resultat = _orientation(question, profil)
+    resultat.setdefault("etat", profil.model_dump())
+    return resultat

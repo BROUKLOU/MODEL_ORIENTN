@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Pluto Orientation",
+  title: "ORIENTn — Orientation universitaire en Tunisie",
   description: "Assistant d'orientation universitaire en Tunisie",
 };
 

@@ -15,13 +15,25 @@ from packages.pluto.tools.web import recuperer_web
 BASE = os.getenv("OLLAMA_BASE", "http://localhost:11434/v1")
 MODELE = os.getenv("OLLAMA_MODEL", "qwen2.5:7b-instruct")
 
+_EMBED_CACHE: dict[str, object] = {}
+
+
+def _embed(model_name: str):
+    if model_name not in _EMBED_CACHE:
+        from chromadb.utils.embedding_functions import (
+            SentenceTransformerEmbeddingFunction,
+        )
+
+        _EMBED_CACHE[model_name] = SentenceTransformerEmbeddingFunction(
+            model_name=model_name
+        )
+    return _EMBED_CACHE[model_name]
+
 
 def recuperer_chunks(question: str, limite: int = 3) -> list[dict]:
     client = chromadb.PersistentClient(path=os.getenv("CHROMA_PATH", "./data/chroma"))
-    embed = SentenceTransformerEmbeddingFunction(
-        model_name=os.getenv(
-            "EMBEDDING_MODEL", "paraphrase-multilingual-MiniLM-L12-v2"
-        )
+    embed = _embed(
+        os.getenv("EMBEDDING_MODEL", "paraphrase-multilingual-MiniLM-L12-v2")
     )
     collection = client.get_or_create_collection(
         name="docs_2026",

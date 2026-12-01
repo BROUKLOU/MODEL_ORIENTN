@@ -3,17 +3,29 @@
 import os
 
 import chromadb
-from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
+
+
+_EMBED_CACHE: dict[str, object] = {}
+
+
+def _embed(model_name: str):
+    if model_name not in _EMBED_CACHE:
+        from chromadb.utils.embedding_functions import (
+            SentenceTransformerEmbeddingFunction,
+        )
+
+        _EMBED_CACHE[model_name] = SentenceTransformerEmbeddingFunction(
+            model_name=model_name
+        )
+    return _EMBED_CACHE[model_name]
 
 
 def _collection(collection_name: str = "docs_2026"):
     client = chromadb.PersistentClient(
         path=os.getenv("CHROMA_PATH", "./data/chroma")
     )
-    embed = SentenceTransformerEmbeddingFunction(
-        model_name=os.getenv(
-            "EMBEDDING_MODEL", "paraphrase-multilingual-MiniLM-L12-v2"
-        )
+    embed = _embed(
+        os.getenv("EMBEDDING_MODEL", "paraphrase-multilingual-MiniLM-L12-v2")
     )
     return client.get_or_create_collection(
         name=collection_name,
@@ -37,9 +49,29 @@ def recuperer_chunks(
                 "text": texte,
                 "source": meta.get("source", "source inconnue"),
                 "chunk": meta.get("chunk", i),
+                "_distance": (
+                    resultat["distances"][0][i]
+                    if resultat.get("distances")
+                    else i
+                ),
             }
         )
-    return chunks
+
+    # Reranking léger : privilégie les morceaux qui contiennent les mots
+    # de la question, en plus de la similarité vectorielle.
+    mots_question = {mot for mot in question.lower().split() if len(mot) > 3}
+    for chunk in chunks:
+        texte = chunk["text"].lower()
+        chevauchement = sum(1 for mot in mots_question if mot in texte)
+        chunk["_score"] = chevauchement - chunk["_distance"]
+
+    chunks.sort(key=lambda c: c["_score"], reverse=True)
+
+    for chunk in chunks:
+        chunk.pop("_distance", None)
+        chunk.pop("_score", None)
+
+    return chunks[:limite]
 
 
 def recuperer_texte(
